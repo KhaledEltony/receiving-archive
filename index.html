@@ -220,6 +220,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .grid .filelink{padding:6px 8px;font-size:12px}
 .grid th:last-child,.grid td:last-child{min-width:54px}
 
+/* v4: شارة القرار بنص قصير على الشاشات الضيقة + عمود مرسل أضيق */
+.grid .bs{display:none}
+.grid td.who{max-width:112px}
+.grid td.dec{padding-left:6px;padding-right:6px}
+@media (max-width:420px){
+  .grid .bl{display:none}
+  .grid .bs{display:inline}
+  .grid td.who{max-width:104px}
+  .grid td.dtcell .d1{font-size:12px}
+  .grid .badge{padding:2px 7px;font-size:11px}
+}
+
 </style>
 </head>
 <body>
@@ -624,10 +636,10 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   };
 
   var DEC = {
-    approved: { label: 'مقبول', cls: 'ok' },
-    rejected: { label: 'مرفوض', cls: 'no' },
-    pending: { label: 'معلّق', cls: 'wait' },
-    'needs-confirm': { label: 'محتاج تأكيد', cls: 'chk' }
+    approved: { label: 'مقبول', short: 'قبول', cls: 'ok' },
+    rejected: { label: 'مرفوض', short: 'رفض', cls: 'no' },
+    pending: { label: 'معلّق', short: 'معلق', cls: 'wait' },
+    'needs-confirm': { label: 'محتاج تأكيد', short: 'تأكيد', cls: 'chk' }
   };
 
   var MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -880,7 +892,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     return '<tr data-id="' + r.id + '">' +
       '<td class="dtcell num"><span class="d1">' + esc(r.dayKey) + '</span><span class="d2">' + esc(timeStr(r.startTs)) + '</span></td>' +
       '<td class="who">' + esc(r.sender || 'بدون اسم') + '</td>' +
-      '<td class="nowrap dec"><span class="badge ' + d.cls + '">' + d.label + '</span></td>' +
+      '<td class="nowrap dec"><span class="badge ' + d.cls + '"><span class="bl">' + d.label + '</span><span class="bs">' + (d.short || d.label) + '</span></span></td>' +
       '<td class="ell">' + (r.supplier ? esc(r.supplier) : '<span class="supnone">غير محدد</span>') + '</td>' +
       '<td class="ell">' + (r.qualityDecider ? esc(r.qualityDecider) : '<span class="supnone">—</span>') + '</td>' +
       '<td class="num imgs">' + (r.imageCount || 0) + '</td>' +
