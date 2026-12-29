@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-1709">
+<meta name="ra-build" content="20261229-2003">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -304,6 +304,12 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
 /* v15: فلتر التاريخ قوائم منسدلة */
 .filters select{min-height:44px;font-size:14px}
+
+/* v16: تعديل الحالة يدويًا */
+.badge.mgmt{background:#eaf2ff;color:#0b5cad}
+@media (prefers-color-scheme: dark){.badge.mgmt{background:#0f2340;color:#7db3f0}}
+.kpi.mgmt .n{color:#0b5cad}
+.manualchip{display:inline-block;margin-inline-start:5px;background:var(--gray-bg);color:var(--ink2);border-radius:6px;padding:1px 5px;font-size:10px;font-weight:600;vertical-align:middle}
 
 </style>
 </head>
@@ -798,6 +804,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
   var KEY = 'ra.v2';
   var SUP_KEY = 'ra.suppliers.v1';
+  var OVR_KEY = 'ra.overrides.v1';
   var PARSER_VERSION = 5;   // يتغير لما قواعد القراءة تتغير — البيانات القديمة تتحول لتنبيه
   var APP_REF = 'APP-13'; // رقم التطبيق المعتمد
 
@@ -810,6 +817,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     files: {},             // اسم الملف -> object URL (من الـ zip في نفس الجلسة)
     sort: { key: '', dir: 0 },   // 0 = الترتيب الأصلي (الأحدث أولًا)
     staleReason: '',             // 'version' | 'dates' | ''
+    overrides: {},               // id الاستلامة -> {decision, orig, at}
     busy: false,
     error: ''
   };
@@ -818,7 +826,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     approved: { label: 'مقبول', short: 'قبول', cls: 'ok' },
     rejected: { label: 'مرفوض', short: 'رفض', cls: 'no' },
     pending: { label: 'معلّق', short: 'معلق', cls: 'wait' },
-    'needs-confirm': { label: 'محتاج تأكيد', short: 'تأكيد', cls: 'chk' }
+    'needs-confirm': { label: 'محتاج تأكيد', short: 'تأكيد', cls: 'chk' },
+    management: { label: 'بانتظار قرار الإدارة', short: 'الإدارة', cls: 'mgmt' }
   };
 
   var MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -879,6 +888,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       localStorage.setItem(KEY, JSON.stringify(payload));
       state.savedAt = payload.savedAt;
       localStorage.setItem(SUP_KEY, JSON.stringify(state.suppliers));
+      localStorage.setItem(OVR_KEY, JSON.stringify(state.overrides));
     } catch (e) { /* التخزين مقفول أو ممتلئ */ }
   }
   function load() {
@@ -904,7 +914,35 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       }
       var sd = localStorage.getItem(SUP_KEY);
       if (sd) state.suppliers = JSON.parse(sd) || {};
+      var ov = localStorage.getItem(OVR_KEY);
+      if (ov) state.overrides = JSON.parse(ov) || {};
     } catch (e) { state.records = []; }
+    applyOverrides();
+  }
+
+  function applyOverrides() {
+    state.records.forEach(function (r) {
+      if (r.baseDecision === undefined) r.baseDecision = r.decision;
+      var ov = state.overrides[r.id];
+      r.decision = ov ? ov.decision : r.baseDecision;
+      r.manual = !!ov;
+    });
+  }
+
+  function setDecision(r, dec) {
+    if (dec === r.baseDecision) delete state.overrides[r.id];
+    else state.overrides[r.id] = { decision: dec, orig: r.baseDecision, at: Date.now() };
+    applyOverrides();
+    save();
+    render();
+  }
+
+  function clearOverrides() {
+    state.overrides = {};
+    applyOverrides();
+    save();
+    render();
+    toast('تم إرجاع كل التعديلات اليدوية');
   }
 
   /* ---------- قاموس الموردين ---------- */
@@ -1059,6 +1097,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       kpi('no', all.rejected, 'مرفوضة', 'rejected') +
       kpi('wait', all.pending, 'معلّقة', 'pending') +
       kpi('wait', all['needs-confirm'], 'محتاج تأكيد', 'needs-confirm') +
+      (all.management ? kpi('mgmt', all.management, 'بانتظار الإدارة', 'management') : '') +
       '</div>';
 
     html += '<div class="sectionhead"><h2>' + (hasFilters() ? 'نتيجة الفلتر' : 'كل الاستلامات') + '</h2>' +
@@ -1146,7 +1185,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     return '<tr data-id="' + r.id + '">' +
       '<td class="dtcell num"><span class="d1">' + esc(r.dayKey) + '</span><span class="d2">' + esc(timeStr(r.startTs)) + '</span></td>' +
       '<td class="who"><span class="whotxt">' + esc(r.sender || 'بدون اسم') + '</span></td>' +
-      '<td class="nowrap dec">' + (r.sequenceIssue ? '<span class="warnmark" title="' + esc(r.sequenceNote || '') + '">⚠︎</span>' : '') + '<span class="badge ' + d.cls + '"><span class="bl">' + d.label + '</span><span class="bs">' + (d.short || d.label) + '</span></span></td>' +
+      '<td class="nowrap dec">' + (r.sequenceIssue ? '<span class="warnmark" title="' + esc(r.sequenceNote || '') + '">⚠︎</span>' : '') + '<span class="badge ' + d.cls + '"><span class="bl">' + d.label + '</span><span class="bs">' + (d.short || d.label) + '</span></span>' +
+        (r.manual ? '<span class="manualchip">يدوي</span>' : '') + '</td>' +
       '<td class="ell">' + (r.supplier ? esc(r.supplier) : '<span class="supnone">غير محدد</span>') + '</td>' +
       '<td class="ell">' + (r.qualityDecider ? esc(r.qualityDecider) : '<span class="supnone">—</span>') + '</td>' +
       '<td class="num imgs">' + (r.imagesMissing ? '<span class="imgnone" title="التصدير جاي من غير وسائط — الصورة نفسها مش موجودة">ناقصة</span>' : (r.imageCount || 0)) + '</td>' +
@@ -1154,11 +1194,17 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       '</tr>';
   }
   function foot() {
-    return '<div class="foot">أرشيف الاستلامات — بياناتك على جهازك بس، ومفيش أي سيرفر.</div>';
+    var nOvr = Object.keys(state.overrides).length;
+    var extra = nOvr
+      ? '<div class="footrow"><button class="linkbtn" id="revertAllBtn" type="button">إرجاع كل التعديلات اليدوية (' + nOvr + ')</button></div>'
+      : '';
+    return '<div class="foot">أرشيف الاستلامات — بياناتك على جهازك بس، ومفيش أي سيرفر.' + extra + '</div>';
   }
   function clearAll() {
     try { localStorage.removeItem(KEY); } catch (e) {}
     try { localStorage.removeItem(SUP_KEY); } catch (e) {}
+    try { localStorage.removeItem(OVR_KEY); } catch (e) {}
+    state.overrides = {};
     try { sessionStorage.removeItem('ra.build'); } catch (e) {}
     try {
       Object.keys(localStorage).forEach(function (k) {
@@ -1177,6 +1223,24 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     render();
     toast('تم تصفير البيانات');
     location.hash = '#/upload';
+  }
+
+  function askConfirm(title, msg, okLabel, onOk) {
+    var oldM = document.getElementById('confirmModal');
+    if (oldM) oldM.remove();
+    var wrap = document.createElement('div');
+    wrap.id = 'confirmModal';
+    wrap.className = 'modalwrap';
+    wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' +
+      '<h3>' + title + '</h3><p>' + msg + '</p><div class="modalbtns">' +
+      '<button class="btn ghost" id="cfCancel" type="button">إلغاء</button>' +
+      '<button class="btn danger" id="cfOk" type="button">' + okLabel + '</button></div></div>';
+    document.body.appendChild(wrap);
+    var cancel = document.getElementById('cfCancel');
+    if (cancel) { cancel.focus(); cancel.addEventListener('click', function () { wrap.remove(); }); }
+    wrap.addEventListener('click', function (ev) { if (ev.target === wrap) wrap.remove(); });
+    var ok = document.getElementById('cfOk');
+    if (ok) ok.addEventListener('click', function () { wrap.remove(); onOk(); });
   }
 
   function askReset() {
@@ -1284,7 +1348,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
   /* ---------- تصدير CSV ---------- */
   function exportCSV(list) {
-    var head = ['date_time', 'sender_warehouse', 'decision', 'supplier', 'quality_decider', 'images_count', 'images', 'subject'];
+    var head = ['date_time', 'sender_warehouse', 'decision', 'supplier', 'quality_decider', 'images_count', 'images', 'subject', 'original_decision', 'edited_manually'];
     var decEn = { approved: 'approved', rejected: 'rejected', pending: 'pending', 'needs-confirm': 'needs-confirm' };
     var lines = [head.join(',')];
     list.slice().reverse().forEach(function (r) {
@@ -1292,7 +1356,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       lines.push([
         r.dayKey + ' ' + t, r.sender || '', decEn[r.decision] || r.decision,
         r.supplier || '', r.qualityDecider || '', r.imageCount || 0,
-        (r.images || []).join(' | '), r.subject || ''
+        (r.images || []).join(' | '), r.subject || '',
+        decEn[r.baseDecision] || r.baseDecision || '',
+        r.manual ? 'yes' : 'no'
       ].map(function (v) {
         var x = String(v).replace(/"/g, '""');
         return /[",\n]/.test(x) ? '"' + x + '"' : x;
@@ -1327,6 +1393,17 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       (r.mediaLinked === 'day' ? kv('ربط الصورة', 'مطابقة تقريبية بتاريخ اليوم — مش من نص الرسالة') : '') +
       kv('الموضوع', r.subject || '—') +
       '</div></div>';
+
+    html += '<div class="card"><h3>الحالة</h3>' +
+      '<div class="field full"><label>تعديل الحالة يدويًا</label><select id="decSelect">' +
+      Object.keys(DEC).map(function (k) {
+        return '<option value="' + k + '"' + (r.decision === k ? ' selected' : '') + '>' + DEC[k].label + '</option>';
+      }).join('') + '</select></div>' +
+      (r.manual
+        ? '<div class="muted" style="margin-top:6px">الحالة الأصلية من الملف: <b>' + (DEC[r.baseDecision] ? DEC[r.baseDecision].label : '—') + '</b> · <span class="manualchip">يدوي</span></div>' +
+          '<button class="linkbtn" id="decRevert" type="button">إرجاع للحالة الأصلية</button>'
+        : '<div class="muted" style="margin-top:6px">الحالة دي من الملف نفسه. أي تعديل منك بيتحفظ ويتعلّم بـ«يدوي».</div>') +
+      '</div>';
 
     html += '<div class="card"><h3>المورد</h3>';
     if (r.supplier) {
@@ -1363,6 +1440,10 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     html += foot();
     app.innerHTML = html;
     bindRef();
+    var dsel = document.getElementById('decSelect');
+    if (dsel) dsel.addEventListener('change', function () { setDecision(r, dsel.value); });
+    var drev = document.getElementById('decRevert');
+    if (drev) drev.addEventListener('click', function () { setDecision(r, r.baseDecision); });
     document.getElementById('backBtn').addEventListener('click', function () { location.hash = '#/log'; });
 
     var openEditor = function (preset) {
@@ -1513,7 +1594,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       var fresh = RA.buildRecords(messages);
       if (!fresh.length) throw new Error('مفيش استلامات في التصدير ده');
       var linkedCount = linkMediaByDay(fresh);
+      fresh.forEach(function (r) { if (r.baseDecision === undefined) r.baseDecision = r.decision; });
       if (linkedCount) toast('تم ربط ' + linkedCount + ' صورة بالاستلامات (مطابقة بالتاريخ)');
+      applyOverrides();
 
       var seen = {};
       state.records.forEach(function (r) { seen[r.fingerprint] = true; });
@@ -1566,6 +1649,10 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (t && (t.id === 'resetBtn' || t.id === 'staleReset')) { ev.preventDefault(); askReset(); }
+    if (t && t.id === 'revertAllBtn') {
+      ev.preventDefault();
+      askConfirm('إرجاع كل التعديلات', 'هيتم إرجاع كل الاستلامات المعدّلة يدويًا لحالتها الأصلية من الملف. متأكد؟', 'إرجاع', clearOverrides);
+    }
   });
 
   /* ---------- تحديث النسخة تلقائيًا ---------- */
