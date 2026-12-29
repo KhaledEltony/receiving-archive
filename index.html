@@ -242,6 +242,10 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .grid .badge{padding:2px 6px}
 .grid td.dtcell .d1{font-size:11.5px}
 
+/* v6: زر الملف أخضر لما فيه ملف، وهادي لما مفيش */
+.grid .filelink{background:var(--green-bg);color:var(--green);border:1px solid color-mix(in srgb, var(--green) 35%, transparent)}
+.grid .filelink.off{background:transparent;color:var(--ink2);border:1px solid var(--line)}
+
 </style>
 </head>
 <body>
@@ -299,14 +303,44 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   var RE_IOS = /^\[(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp]\.?[Mm]\.?|ص|م)?\]\s*(?:-\s*)?([\s\S]*)$/;
   var RE_AND = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp]\.?[Mm]\.?|ص|م)?\s+-\s+([\s\S]*)$/;
 
-  function toDate(y, mo, d, h, mi, s, ampm) {
-    var year = +y; if (year < 100) year += 2000;
+  function buildDate(year, mo, d, h, mi, s, ampm) {
     var hour = +h;
     var ap = (ampm || '').replace(/\./g, '').toLowerCase();
     if (ap === 'pm' || ap === 'م') { if (hour < 12) hour += 12; }
     else if (ap === 'am' || ap === 'ص') { if (hour === 12) hour = 0; }
     var dt = new Date(year, +mo - 1, +d, hour, +mi, +(s || 0), 0);
-    return isNaN(dt.getTime()) ? null : dt;
+    if (isNaN(dt.getTime())) return null;
+    // حماية من التدوير: 29/07 مش شهر 29
+    if (dt.getFullYear() !== year || dt.getMonth() !== (+mo - 1) || dt.getDate() !== +d) return null;
+    return dt;
+  }
+
+  /* ترتيب التاريخ: يوم/شهر أو شهر/يوم — بنحدده من البيانات نفسها */
+  function dateOrder(matches) {
+    var dayFirst = 0, monthFirst = 0;
+    matches.forEach(function (m) {
+      var a = +m.d, b = +m.mo;
+      if (a > 12 && b <= 12) dayFirst++;
+      else if (b > 12 && a <= 12) monthFirst++;
+    });
+    if (dayFirst && !monthFirst) return 'dmy';
+    if (monthFirst && !dayFirst) return 'mdy';
+    return 'dmy';
+  }
+
+  function toDate(y, mo, d, h, mi, s, ampm, order) {
+    var year = +y; if (year < 100) year += 2000;
+    var first = +d, second = +mo; // في الهيدر: خانة أولى وخانة ثانية
+    var dtDay, dtMon;
+    if (order === 'mdy') { dtMon = first; dtDay = second; }
+    else { dtDay = first; dtMon = second; }
+    var dt = buildDate(year, dtMon, dtDay, h, mi, s, ampm);
+    if (!dt) { // جرّب الترتيب التاني لو الأول مستحيل
+      dt = (order === 'mdy')
+        ? buildDate(year, second, first, h, mi, s, ampm)
+        : buildDate(year, first, second, h, mi, s, ampm);
+    }
+    return dt;
   }
 
   function matchHeader(line) {
@@ -365,12 +399,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     var messages = [];
     var cur = null;
+    var headerMatches = [];
+    for (var hi = 0; hi < lines.length; hi++) {
+      var hm = matchHeader(lines[hi]);
+      if (hm) headerMatches.push(hm);
+    }
+    var order = dateOrder(headerMatches);
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
       var h = matchHeader(line);
       if (h) {
-        var dt = toDate(h.y, h.mo, h.d, h.h, h.mi, h.s, h.ap);
+        var dt = toDate(h.y, h.mo, h.d, h.h, h.mi, h.s, h.ap, order);
         var rest = h.rest || '';
         var sender = null, body = rest;
         var sm = /^([^:\n]{1,60}?):\s?([\s\S]*)$/.exec(rest);
