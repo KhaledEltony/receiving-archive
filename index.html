@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-1641">
+<meta name="ra-build" content="20261229-1643">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -301,6 +301,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   .topbar .btn{padding:0 10px;font-size:12.5px}
   #resetBtn{padding:0 8px}
 }
+
+/* v15: فلتر التاريخ قوائم منسدلة */
+.filters select{min-height:44px;font-size:14px}
 
 </style>
 </head>
@@ -1037,8 +1040,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
         '</div>';
     }
     html += '<div class="filters">';
-    html += field('من تاريخ', '<input type="date" id="fFrom" value="' + esc(state.filters.from) + '">');
-    html += field('إلى تاريخ', '<input type="date" id="fTo" value="' + esc(state.filters.to) + '">');
+    html += field('من تاريخ', dateSelect('fFrom', state.filters.from));
+    html += field('إلى تاريخ', dateSelect('fTo', state.filters.to));
     html += field('المرسل (موظف المخزن)', select('fSender', uniq(state.records, 'sender'), state.filters.sender, 'كل الموظفين'));
     html += field('مقرر الجودة', select('fDecider', uniq(state.records, 'qualityDecider'), state.filters.decider, 'كل المقررين'));
     html += field('القرار', select('fDecision', Object.keys(DEC).map(function (k) { return k; }), state.filters.decision, 'كل القرارات', function (k) { return DEC[k].label; }));
@@ -1086,6 +1089,20 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   function hasFilters() {
     var f = state.filters;
     return !!(f.from || f.to || f.sender || f.decider || f.decision || f.supplier || f.q || f.kpi);
+  }
+  function dayCounts() {
+    var m = {};
+    state.records.forEach(function (r) { m[r.dayKey] = (m[r.dayKey] || 0) + 1; });
+    return Object.keys(m).sort().reverse().map(function (d) { return { d: d, n: m[d] }; });
+  }
+  function dateSelect(id, val) {
+    var opts = ['<option value="">كل التواريخ</option>'];
+    dayCounts().forEach(function (x) {
+      var p = x.d.split('-');
+      var label = p[2] + '/' + p[1] + '/' + p[0] + ' — ' + x.n + (x.n === 1 ? ' استلامة' : ' استلامات');
+      opts.push('<option value="' + x.d + '"' + (val === x.d ? ' selected' : '') + '>' + label + '</option>');
+    });
+    return '<select id="' + id + '">' + opts.join('') + '</select>';
   }
   function field(label, input) { return '<div class="field"><label>' + label + '</label>' + input + '</div>'; }
   var SORT_COLS = [
@@ -1202,13 +1219,19 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       var el = document.getElementById(id);
       if (!el) return;
       var key = { fFrom: 'from', fTo: 'to', fSender: 'sender', fDecider: 'decider', fDecision: 'decision', fSupplier: 'supplier', fQ: 'q' }[id];
-      el.addEventListener('input', function () {
+      var apply = function () {
         state.filters[key] = el.value;
+        if (state.filters.from && state.filters.to && state.filters.to < state.filters.from) {
+          if (key === 'from') state.filters.to = state.filters.from;
+          else state.filters.from = state.filters.to;
+        }
         var pos = el.selectionStart;
         render();
         var again = document.getElementById(id);
         if (again && again.type === 'search') { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
-      });
+      };
+      el.addEventListener('input', apply);
+      if (el.tagName === 'SELECT') el.addEventListener('change', apply);
     });
     var rst = document.getElementById('fReset');
     if (rst) rst.addEventListener('click', function () {
