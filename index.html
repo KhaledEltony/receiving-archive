@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-1549">
+<meta name="ra-build" content="20261229-1554">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -255,6 +255,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .kpi.active .t{color:var(--ink)}
 @media (max-width:559px){.kpis .kpi:first-child{min-height:56px}}
 
+/* v8: علامة تحذير التسلسل */
+.warnmark{display:inline-block;color:var(--amber);font-size:12px;line-height:1;margin-inline-end:4px;vertical-align:middle}
+
 </style>
 </head>
 <body>
@@ -462,6 +465,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   var APPROVE = ['نزل', 'نزلت', 'تم النزل', 'النزل', 'نزله', 'مقبول', 'مقبوله', 'موافق', 'تم', 'ok', 'okay', 'قبلت'];
   var REJECT = ['مرفوض', 'مرفوضه', 'رفض', 'مرتجع', 'مرتجعه', 'غير مطابق', 'غير مطابقه', 'فوس نو', 'فوس', 'مش مطابق', 'ايابي', 'ايجابي', 'إيجابي', 'reject', 'rejected'];
 
+  function hasDecisionWord(text) {
+    var n = normalizeArabic(text);
+    if (!n) return false;
+    var all = APPROVE.concat(REJECT);
+    for (var i = 0; i < all.length; i++) {
+      var w = normalizeArabic(all[i]);
+      if (!w) continue;
+      if (n === w || new RegExp('(^|\\s)' + escapeRe(w) + '(\\s|$)').test(n)) return true;
+    }
+    return false;
+  }
+
   function classifyDecision(text) {
     var n = normalizeArabic(text);
     if (!n) return { decision: 'pending', why: 'لا يوجد رد' };
@@ -498,7 +513,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       var hasImages = m.media && m.media.images.length > 0;
       if (!hasImages) {
         // نص من نفس المورد بعد الصورة = عنوان الاستلامة
-        if (lastTopic && lastTopic.sender === m.sender && (m.ts - lastTopic.endTs) <= mergeMs && m.text && !lastTopic.subject) {
+        if (lastTopic && lastTopic.sender === m.sender && (m.ts - lastTopic.endTs) <= mergeMs && m.text && !lastTopic.subject && !hasDecisionWord(m.text)) {
           lastTopic.subject = m.text;
           lastTopic.contextIdx = idx;
           lastTopic.endTs = m.ts;
@@ -552,10 +567,46 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     topics.forEach(function (t) { if (t.contextIdx >= 0) contextIdxes[t.contextIdx] = 1; });
 
     // ربط الردود: أي رسالة بعد الموضوع من مرسل مختلف قبل بداية الموضوع التالي
+    var replyKeys = {};
     topics.forEach(function (t, i) {
       var next = topics[i + 1];
       var limit = Math.min(t.endTs.getTime() + windowMs, next ? next.startTs.getTime() : Infinity);
       var cands = [];
+
+      /* --- تسلسل غير صالح: قرار من نفس المرسل بعد الصورة --- */
+      var selfDecision = null;
+      for (var si = 0; si < messages.length; si++) {
+        var sm = messages[si];
+        if (sm.ts <= t.endTs) continue;
+        if (sm.ts.getTime() > limit) break;
+        if (sm.kind === 'system' || sm.kind === 'deleted') continue;
+        if (sm.sender !== t.sender) continue;
+        if (sm.media && sm.media.images.length) continue;
+        if (sm.text && hasDecisionWord(sm.text)) { selfDecision = sm; break; }
+      }
+      if (selfDecision) {
+        t.sequenceIssue = 'same-person';
+        t.sequenceNote = 'قرار من نفس المرسل (' + selfDecision.sender + ')';
+      } else if (!cands.length) {
+        /* --- تسلسل غير صالح: قرار جاي قبل رسالة المخزن --- */
+        var early = null;
+        for (var bi = 0; bi < messages.length; bi++) {
+          var bm = messages[bi];
+          if (bm.ts >= t.startTs) break;
+          if (t.startTs.getTime() - bm.ts.getTime() > 10 * 60 * 1000) continue;
+          if (bm.sender === t.sender) continue;
+          if (bm.kind === 'system' || bm.kind === 'deleted') continue;
+          if (!bm.text || !hasDecisionWord(bm.text)) continue;
+          if (contextIdxes[bi]) continue;
+          if (replyKeys[bm.ts.getTime() + '#' + bm.sender]) continue;
+          early = bm;
+        }
+        if (early) {
+          t.sequenceIssue = 'before';
+          t.sequenceNote = 'قرار قبل رسالة المخزن (' + early.sender + ')';
+        }
+      }
+
       for (var idx = 0; idx < messages.length; idx++) {
         var m = messages[idx];
         if (m.ts <= t.endTs) continue;
@@ -573,6 +624,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       var pick = direct.length ? direct[0] : cands[0];
       var sameMinute = direct.length > 0;
       t.reply = { sender: pick.sender, ts: pick.ts, text: pick.text };
+      replyKeys[pick.ts.getTime() + '#' + pick.sender] = 1;
       var cls = classifyDecision(pick.text);
       t.decision = cls.decision;
       t.decisionSource = sameMinute ? ('رد مباشر — ' + cls.why) : ('مطابقة بالوقت — ' + cls.why);
@@ -597,6 +649,14 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
     // حقول نهائية
     topics.forEach(function (t) {
+      if (t.sequenceIssue) {
+        t.decision = 'needs-confirm';
+        t.confidence = 'low';
+        t.decisionSource = (t.sequenceIssue === 'same-person')
+          ? 'تسلسل غير صالح — القرار جاي من نفس موظف المخزن مش من الجودة'
+          : 'تسلسل غير صالح — القرار جاي قبل رسالة المخزن';
+        if (t.sequenceIssue === 'same-person') { t.qualityDecider = ''; t.replySender = ''; }
+      }
       t.replyText = t.reply ? t.reply.text : '';
       t.replySender = t.reply ? t.reply.sender : '';
       t.qualityDecider = t.reply ? t.reply.sender : '';
@@ -962,7 +1022,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     return '<tr data-id="' + r.id + '">' +
       '<td class="dtcell num"><span class="d1">' + esc(r.dayKey) + '</span><span class="d2">' + esc(timeStr(r.startTs)) + '</span></td>' +
       '<td class="who"><span class="whotxt">' + esc(r.sender || 'بدون اسم') + '</span></td>' +
-      '<td class="nowrap dec"><span class="badge ' + d.cls + '"><span class="bl">' + d.label + '</span><span class="bs">' + (d.short || d.label) + '</span></span></td>' +
+      '<td class="nowrap dec">' + (r.sequenceIssue ? '<span class="warnmark" title="' + esc(r.sequenceNote || '') + '">⚠︎</span>' : '') + '<span class="badge ' + d.cls + '"><span class="bl">' + d.label + '</span><span class="bs">' + (d.short || d.label) + '</span></span></td>' +
       '<td class="ell">' + (r.supplier ? esc(r.supplier) : '<span class="supnone">غير محدد</span>') + '</td>' +
       '<td class="ell">' + (r.qualityDecider ? esc(r.qualityDecider) : '<span class="supnone">—</span>') + '</td>' +
       '<td class="num imgs">' + (r.imageCount || 0) + '</td>' +
@@ -1075,6 +1135,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       kv('مقرر الجودة', r.qualityDecider || 'مفيش رد قرار') +
       kv('القرار', d.label) +
       kv('مصدر القرار', r.decisionSource || '—') +
+      (r.sequenceIssue ? kv('تحذير التسلسل', r.sequenceNote || '') : '') +
       kv('الموضوع', r.subject || '—') +
       '</div></div>';
 
