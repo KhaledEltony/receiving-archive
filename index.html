@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-1620">
+<meta name="ra-build" content="20261229-1641">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -289,6 +289,19 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   .topbar{gap:6px}
 }
 
+/* v13: شريط تنبيه البيانات القديمة */
+.warnbar{display:flex;align-items:center;gap:8px;background:var(--amber-bg);color:var(--amber);border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:13px;line-height:1.5;flex-wrap:wrap}
+.warnbar .wi{font-size:15px;line-height:1}
+.warnbar .wt{flex:1 1 160px;min-width:0}
+.warnbar .btn{min-height:40px;background:var(--card);color:var(--amber);border:1px solid color-mix(in srgb, var(--amber) 35%, transparent)}
+
+/* v14: زرار التصفير في الشريط العلوي */
+#resetBtn{color:var(--red);border-color:color-mix(in srgb, var(--red) 30%, transparent)}
+@media (max-width:400px){
+  .topbar .btn{padding:0 10px;font-size:12.5px}
+  #resetBtn{padding:0 8px}
+}
+
 </style>
 </head>
 <body>
@@ -300,6 +313,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   <div class="spacer"></div>
   <button class="btn ghost" id="navPending" type="button">المعلّق</button>
   <button class="btn" id="navUpload" type="button">رفع ملف</button>
+  <button class="btn ghost" id="resetBtn" type="button" title="تصفير البيانات المحفوظة">تصفير</button>
 </header>
 
 <main id="app" aria-live="polite"></main>
@@ -780,6 +794,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
   var KEY = 'ra.v2';
   var SUP_KEY = 'ra.suppliers.v1';
+  var PARSER_VERSION = 5;   // يتغير لما قواعد القراءة تتغير — البيانات القديمة تتحول لتنبيه
   var APP_REF = 'APP-13'; // رقم التطبيق المعتمد
 
   var state = {
@@ -790,6 +805,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     filters: { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '', kpi: '' },
     files: {},             // اسم الملف -> object URL (من الـ zip في نفس الجلسة)
     sort: { key: '', dir: 0 },   // 0 = الترتيب الأصلي (الأحدث أولًا)
+    staleReason: '',             // 'version' | 'dates' | ''
     busy: false,
     error: ''
   };
@@ -874,6 +890,13 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
           return r;
         });
         state.savedAt = p.savedAt; state.sourceName = p.sourceName || '';
+        if (p.pv !== PARSER_VERSION) state.staleReason = 'version';
+        var yNow = new Date().getFullYear();
+        var badDate = state.records.some(function (r) {
+          var d = r.startTs;
+          return !(d instanceof Date) || isNaN(d.getTime()) || d.getFullYear() > yNow + 1 || d.getFullYear() < 2000;
+        });
+        if (badDate) state.staleReason = 'dates';
       }
       var sd = localStorage.getItem(SUP_KEY);
       if (sd) state.suppliers = JSON.parse(sd) || {};
@@ -1003,7 +1026,17 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     var all = counts(state.records);
     var today = state.records.filter(function (r) { return r.dayKey === todayKey(); }).length;
 
-    var html = '<div class="filters">';
+    var html = '';
+    if (state.staleReason) {
+      html += '<div class="warnbar" role="status">' +
+        '<span class="wi">⚠︎</span>' +
+        '<span class="wt">' + (state.staleReason === 'dates'
+          ? 'البيانات المحفوظة قديمة وفيها تواريخ غلط — ارفع التصدير من جديد.'
+          : 'البيانات المحفوظة اترفعت بنسخة أقدم من التطبيق — ارفع التصدير من جديد.') + '</span>' +
+        '<button class="btn ghost small" id="staleReset" type="button">تصفير وإعادة رفع</button>' +
+        '</div>';
+    }
+    html += '<div class="filters">';
     html += field('من تاريخ', '<input type="date" id="fFrom" value="' + esc(state.filters.from) + '">');
     html += field('إلى تاريخ', '<input type="date" id="fTo" value="' + esc(state.filters.to) + '">');
     html += field('المرسل (موظف المخزن)', select('fSender', uniq(state.records, 'sender'), state.filters.sender, 'كل الموظفين'));
@@ -1103,9 +1136,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       '</tr>';
   }
   function foot() {
-    return '<div class="foot">أرشيف الاستلامات — بياناتك على جهازك بس، ومفيش أي سيرفر.' +
-      '<div class="footrow"><button class="linkbtn danger" id="resetBtn" type="button">تصفير البيانات</button></div>' +
-      '</div>';
+    return '<div class="foot">أرشيف الاستلامات — بياناتك على جهازك بس، ومفيش أي سيرفر.</div>';
   }
   function clearAll() {
     try { localStorage.removeItem(KEY); } catch (e) {}
@@ -1123,6 +1154,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     state.savedAt = 0;
     state.error = '';
     state.sort = { key: '', dir: 0 };
+    state.staleReason = '';
     state.filters = { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '', kpi: '' };
     render();
     toast('تم تصفير البيانات');
@@ -1475,7 +1507,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   window.addEventListener('hashchange', render);
   document.addEventListener('click', function (ev) {
     var t = ev.target;
-    if (t && t.id === 'resetBtn') { ev.preventDefault(); askReset(); }
+    if (t && (t.id === 'resetBtn' || t.id === 'staleReset')) { ev.preventDefault(); askReset(); }
   });
 
   /* ---------- تحديث النسخة تلقائيًا ---------- */
