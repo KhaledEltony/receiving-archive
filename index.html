@@ -812,31 +812,13 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     html += '</div>';
 
     html += '<div class="kpis">' +
-      kpi('', today, 'استلامات النهارده') +
+      kpi('', today, 'استلامات اليوم') +
       kpi('', all.total, 'إجمالي الاستلامات') +
       kpi('ok', c.approved, 'مقبولة') +
       kpi('no', c.rejected, 'مرفوضة') +
-      kpi('wait', c.pending + c['needs-confirm'], 'معلّقة / محتاج تأكيد') +
+      kpi('wait', c.pending, 'معلّقة') +
+      kpi('wait', c['needs-confirm'], 'محتاج تأكيد') +
       '</div>';
-
-    var ps = perSender(list), pd = perDecider(list);
-    html += '<div class="statgrid">';
-    if (ps.length) {
-      html += '<div class="card statcard"><h3>الاستلامات لكل موظف مخزن</h3><div class="statlist">' +
-        ps.slice(0, 6).map(function (x) {
-          return '<div class="statrow"><span class="sn">' + esc(x.name) + '</span><span class="sv">' + x.n + '</span></div>';
-        }).join('') +
-        (ps.length > 6 ? '<div class="statrow more">و' + (ps.length - 6) + ' غيرهم</div>' : '') + '</div></div>';
-    }
-    if (pd.length) {
-      html += '<div class="card statcard"><h3>نسبة القبول لكل موظف جودة</h3><div class="statlist">' +
-        pd.slice(0, 6).map(function (x) {
-          var cls = x.rate >= 60 ? 'ok' : x.rate >= 35 ? 'mid' : 'no';
-          return '<div class="statrow"><span class="sn">' + esc(x.name) + '</span>' +
-            '<span class="sv"><span class="bar"><i class="' + cls + '" style="width:' + x.rate + '%"></i></span>' + x.rate + '% <span class="muted">(' + x.ok + '/' + x.n + ')</span></span></div>';
-        }).join('') + '</div></div>';
-    }
-    html += '</div>';
 
     html += '<div class="sectionhead"><h2>' + (hasFilters() ? 'نتيجة الفلتر' : 'كل الاستلامات') + '</h2>' +
       '<span class="count">' + list.length + ' من ' + all.total + '</span></div>';
