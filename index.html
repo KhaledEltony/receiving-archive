@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-2003">
+<meta name="ra-build" content="20261229-2006">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -534,9 +534,12 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     return false;
   }
 
+  var SPEC_RE = /\b(moisture|wet gluten|dry gluten|gluten|protein|ash|falling number|index|specification)\b|جلوتين|بروتين|رماد|رطوب|رقم السقوط|مواصفات/i;
+
   function classifyDecision(text) {
     var n = normalizeArabic(text);
     if (!n) return { decision: 'pending', why: 'لا يوجد رد' };
+    if (/لا ينزل|لا ينزّل|مش ينزل|ما ينزل/.test(n)) return { decision: 'rejected', why: 'رد صريح «لا ينزل»' };
     for (var i = 0; i < APPROVE.length; i++) {
       if (n === normalizeArabic(APPROVE[i]) || new RegExp('(^|\\s)' + escapeRe(normalizeArabic(APPROVE[i])) + '(\\s|$)').test(n)) {
         return { decision: 'approved', why: 'كلمة «' + APPROVE[i] + '»' };
@@ -546,6 +549,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       if (n === normalizeArabic(REJECT[j]) || new RegExp('(^|\\s)' + escapeRe(normalizeArabic(REJECT[j])) + '(\\s|$)').test(n)) {
         return { decision: 'rejected', why: 'كلمة «' + REJECT[j] + '»' };
       }
+    }
+    if (SPEC_RE.test(n) || /\d+(\.\d+)?\s*%/.test(n)) {
+      return { decision: 'management', why: 'رد مواصفات من غير تأكيد نزول' };
     }
     return { decision: 'rejected', why: 'أي رد آخر = مرفوضة' };
   }
