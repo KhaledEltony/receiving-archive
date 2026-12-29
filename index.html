@@ -208,6 +208,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .filelink{display:inline-block;border:0;background:var(--blue);color:#fff;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;cursor:pointer}
 .filelink.off{background:var(--gray-bg);color:var(--ink2)}
 
+/* v3: عمود تاريخ/وقت مدمج + ترتيب الأعمدة للموبايل */
+.grid td.dtcell{max-width:none;overflow:visible;text-overflow:clip;line-height:1.25}
+.grid td.dtcell .d1{display:block;font-size:12.5px;letter-spacing:.2px}
+.grid td.dtcell .d2{display:block;font-size:11.5px;color:var(--ink2);margin-top:2px}
+.grid td.who{white-space:normal;overflow:visible;text-overflow:clip;max-width:118px;line-height:1.3;font-weight:600}
+.grid th{font-size:11.5px;padding:8px 8px}
+.grid td{padding:9px 8px}
+.grid td.imgs{text-align:center;padding:9px 4px}
+.grid td.filecell{padding:6px 4px}
+.grid .filelink{padding:6px 8px;font-size:12px}
+.grid th:last-child,.grid td:last-child{min-width:54px}
+
 </style>
 </head>
 <body>
@@ -829,8 +841,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       html += '<div class="empty"><div class="ic">🔍</div><b>مفيش نتايج</b><p>غيّر التاريخ أو الموظف أو القرار، أو الغِ الفلاتر.</p></div>';
     } else {
       html += '<div class="tablewrap"><table class="grid"><thead><tr>' +
-        '<th>التاريخ</th><th>الوقت</th><th>المرسل (موظف المخزن)</th><th>المورد</th>' +
-        '<th>مقرر الجودة</th><th>القرار</th><th>عدد الصور</th><th>الملف</th>' +
+        '<th>التاريخ والوقت</th><th>المرسل</th><th>القرار</th><th>المورد</th>' +
+        '<th>مقرر الجودة</th><th>عدد الصور</th><th>الملف</th>' +
         '</tr></thead><tbody>' + list.map(rowHTML).join('') + '</tbody></table>' +
         '<div class="tshadow"></div></div>';
     }
@@ -866,13 +878,12 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       ? '<a class="filelink" href="' + esc(url) + '" target="_blank" rel="noopener">فتح</a>'
       : '<button class="filelink off" type="button" data-name="' + esc((r.images && r.images[0]) || '') + '">فتح</button>';
     return '<tr data-id="' + r.id + '">' +
-      '<td class="nowrap num">' + esc(r.dayKey) + '</td>' +
-      '<td class="nowrap num">' + esc(timeStr(r.startTs)) + '</td>' +
-      '<td class="ell">' + esc(r.sender || 'بدون اسم') + '</td>' +
+      '<td class="dtcell num"><span class="d1">' + esc(r.dayKey) + '</span><span class="d2">' + esc(timeStr(r.startTs)) + '</span></td>' +
+      '<td class="who">' + esc(r.sender || 'بدون اسم') + '</td>' +
+      '<td class="nowrap dec"><span class="badge ' + d.cls + '">' + d.label + '</span></td>' +
       '<td class="ell">' + (r.supplier ? esc(r.supplier) : '<span class="supnone">غير محدد</span>') + '</td>' +
       '<td class="ell">' + (r.qualityDecider ? esc(r.qualityDecider) : '<span class="supnone">—</span>') + '</td>' +
-      '<td class="nowrap"><span class="badge ' + d.cls + '">' + d.label + '</span></td>' +
-      '<td class="num">' + (r.imageCount || 0) + '</td>' +
+      '<td class="num imgs">' + (r.imageCount || 0) + '</td>' +
       '<td class="filecell">' + fileCell + '</td>' +
       '</tr>';
   }
@@ -931,14 +942,14 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 
   /* ---------- تصدير CSV ---------- */
   function exportCSV(list) {
-    var head = ['date', 'time', 'sender_warehouse', 'supplier', 'quality_decider', 'decision', 'images_count', 'images', 'subject'];
+    var head = ['date_time', 'sender_warehouse', 'decision', 'supplier', 'quality_decider', 'images_count', 'images', 'subject'];
     var decEn = { approved: 'approved', rejected: 'rejected', pending: 'pending', 'needs-confirm': 'needs-confirm' };
     var lines = [head.join(',')];
     list.slice().reverse().forEach(function (r) {
       var t = pad(r.startTs.getHours()) + ':' + pad(r.startTs.getMinutes());
       lines.push([
-        r.dayKey, t, r.sender || '', r.supplier || '', r.qualityDecider || '',
-        decEn[r.decision] || r.decision, r.imageCount || 0,
+        r.dayKey + ' ' + t, r.sender || '', decEn[r.decision] || r.decision,
+        r.supplier || '', r.qualityDecider || '', r.imageCount || 0,
         (r.images || []).join(' | '), r.subject || ''
       ].map(function (v) {
         var x = String(v).replace(/"/g, '""');
@@ -1039,8 +1050,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       html += '<div class="empty"><div class="ic">✓</div><b>مفيش حاجة معلّقة</b><p>كل استلامة في السجل لها قرار واضح.</p></div>';
     } else {
       html += '<div class="tablewrap"><table class="grid"><thead><tr>' +
-        '<th>التاريخ</th><th>الوقت</th><th>المرسل (موظف المخزن)</th><th>المورد</th>' +
-        '<th>مقرر الجودة</th><th>القرار</th><th>عدد الصور</th><th>الملف</th>' +
+        '<th>التاريخ والوقت</th><th>المرسل</th><th>القرار</th><th>المورد</th>' +
+        '<th>مقرر الجودة</th><th>عدد الصور</th><th>الملف</th>' +
         '</tr></thead><tbody>' + list.map(rowHTML).join('') + '</tbody></table><div class="tshadow"></div></div>';
     }
     html += foot();
