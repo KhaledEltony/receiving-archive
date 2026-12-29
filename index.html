@@ -165,7 +165,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 }
 
 /* بطاقات الإحصاء */
-.statcard{padding:12px 14px}
+.statgrid{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px}
+@media(min-width:560px){.statgrid{grid-template-columns:1fr 1fr}}
+.statcard{padding:12px 14px;margin-bottom:0}
 .statlist{display:flex;flex-direction:column;gap:6px}
 .statrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px}
 .statrow .sn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -184,6 +186,27 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 #supEditor{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #supInput{flex:1;min-width:160px;border:.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 10px;font-size:14px;font-family:inherit}
 .supactions{display:flex;gap:8px;align-items:center}
+
+/* الجدول */
+.tabletools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px;flex-wrap:wrap}
+.tabletools .muted{font-size:11.5px}
+.tablewrap{position:relative;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.tshadow{position:sticky;left:0;bottom:0;width:100%;height:0;pointer-events:none}
+.grid{border-collapse:collapse;width:100%;min-width:720px;font-size:13px}
+.grid th{
+  text-align:start;font-weight:600;font-size:11.5px;color:var(--ink2);
+  padding:9px 10px;border-bottom:.5px solid var(--line);white-space:nowrap;background:var(--card);position:sticky;top:0
+}
+.grid td{padding:10px;border-bottom:.5px solid var(--line);vertical-align:middle;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.grid tbody tr:nth-child(even){background:var(--bg)}
+.grid tbody tr:active{background:var(--gray-bg)}
+.grid tbody tr{cursor:pointer}
+.grid td.num{font-variant-numeric:tabular-nums;direction:ltr;text-align:right;unicode-bidi:isolate}
+.grid td.ell{max-width:180px}
+.grid th:last-child,.grid td:last-child{position:sticky;left:0;background:var(--card);box-shadow:6px 0 8px -8px rgba(0,0,0,.25);text-align:center}
+.grid tbody tr:nth-child(even) td:last-child{background:var(--bg)}
+.filelink{display:inline-block;border:0;background:var(--blue);color:#fff;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;cursor:pointer}
+.filelink.off{background:var(--gray-bg);color:var(--ink2)}
 
 </style>
 </head>
@@ -583,6 +606,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     savedAt: null,
     sourceName: '',
     filters: { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '' },
+    files: {},             // اسم الملف -> object URL (من الـ zip في نفس الجلسة)
     busy: false,
     error: ''
   };
@@ -796,34 +820,37 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       '</div>';
 
     var ps = perSender(list), pd = perDecider(list);
+    html += '<div class="statgrid">';
     if (ps.length) {
       html += '<div class="card statcard"><h3>الاستلامات لكل موظف مخزن</h3><div class="statlist">' +
-        ps.slice(0, 8).map(function (x) {
+        ps.slice(0, 6).map(function (x) {
           return '<div class="statrow"><span class="sn">' + esc(x.name) + '</span><span class="sv">' + x.n + '</span></div>';
         }).join('') +
-        (ps.length > 8 ? '<div class="statrow more">و' + (ps.length - 8) + ' غيرهم</div>' : '') + '</div></div>';
+        (ps.length > 6 ? '<div class="statrow more">و' + (ps.length - 6) + ' غيرهم</div>' : '') + '</div></div>';
     }
     if (pd.length) {
       html += '<div class="card statcard"><h3>نسبة القبول لكل موظف جودة</h3><div class="statlist">' +
-        pd.slice(0, 8).map(function (x) {
+        pd.slice(0, 6).map(function (x) {
           var cls = x.rate >= 60 ? 'ok' : x.rate >= 35 ? 'mid' : 'no';
           return '<div class="statrow"><span class="sn">' + esc(x.name) + '</span>' +
             '<span class="sv"><span class="bar"><i class="' + cls + '" style="width:' + x.rate + '%"></i></span>' + x.rate + '% <span class="muted">(' + x.ok + '/' + x.n + ')</span></span></div>';
         }).join('') + '</div></div>';
     }
+    html += '</div>';
 
     html += '<div class="sectionhead"><h2>' + (hasFilters() ? 'نتيجة الفلتر' : 'كل الاستلامات') + '</h2>' +
       '<span class="count">' + list.length + ' من ' + all.total + '</span></div>';
 
+    html += '<div class="tabletools"><button class="btn ghost small" id="csvBtn" type="button">تصدير الجدول CSV</button>' +
+      '<span class="muted" id="scrollHint">اسحب الجدول أفقيًا لرؤية باقي الأعمدة</span></div>';
     if (!list.length) {
       html += '<div class="empty"><div class="ic">🔍</div><b>مفيش نتايج</b><p>غيّر التاريخ أو الموظف أو القرار، أو الغِ الفلاتر.</p></div>';
     } else {
-      var lastDay = '';
-      html += '<div class="list">' + list.map(function (r) {
-        var head = '';
-        if (r.dayKey !== lastDay) { lastDay = r.dayKey; head = '<div class="dayhead">' + esc(dayHead(r.dayKey)) + '</div>'; }
-        return head + rowHTML(r);
-      }).join('') + '</div>';
+      html += '<div class="tablewrap"><table class="grid"><thead><tr>' +
+        '<th>التاريخ</th><th>الوقت</th><th>المرسل (موظف المخزن)</th><th>المورد</th>' +
+        '<th>مقرر الجودة</th><th>القرار</th><th>عدد الصور</th><th>الملف</th>' +
+        '</tr></thead><tbody>' + list.map(rowHTML).join('') + '</tbody></table>' +
+        '<div class="tshadow"></div></div>';
     }
     html += foot();
     app.innerHTML = html;
@@ -852,15 +879,20 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   }
   function rowHTML(r) {
     var d = DEC[r.decision] || DEC.pending;
-    var sub = [];
-    sub.push(r.supplier ? 'المورد: ' + r.supplier : 'المورد غير محدد');
-    if (r.imageCount) sub.push(r.imageCount === 1 ? 'صورة واحدة' : r.imageCount + ' صور');
-    return '<div class="row" data-id="' + r.id + '">' +
-      '<div class="main"><div class="l1"><span class="who">' + esc(r.sender || 'بدون اسم') + '</span>' +
-      '<span class="when">' + esc(timeStr(r.startTs)) + '</span>' +
-      '<span class="badge ' + d.cls + '">' + d.label + '</span></div>' +
-      '<div class="l2">' + esc(sub.join(' · ')) + '</div></div>' +
-      '<div class="chev">‹</div></div>';
+    var url = r.images && r.images.length ? state.files[r.images[0]] : '';
+    var fileCell = url
+      ? '<a class="filelink" href="' + esc(url) + '" target="_blank" rel="noopener">فتح</a>'
+      : '<button class="filelink off" type="button" data-name="' + esc((r.images && r.images[0]) || '') + '">فتح</button>';
+    return '<tr data-id="' + r.id + '">' +
+      '<td class="nowrap num">' + esc(r.dayKey) + '</td>' +
+      '<td class="nowrap num">' + esc(timeStr(r.startTs)) + '</td>' +
+      '<td class="ell">' + esc(r.sender || 'بدون اسم') + '</td>' +
+      '<td class="ell">' + (r.supplier ? esc(r.supplier) : '<span class="supnone">غير محدد</span>') + '</td>' +
+      '<td class="ell">' + (r.qualityDecider ? esc(r.qualityDecider) : '<span class="supnone">—</span>') + '</td>' +
+      '<td class="nowrap"><span class="badge ' + d.cls + '">' + d.label + '</span></td>' +
+      '<td class="num">' + (r.imageCount || 0) + '</td>' +
+      '<td class="filecell">' + fileCell + '</td>' +
+      '</tr>';
   }
   function foot() {
     return '<div class="foot">أرشيف الاستلامات — بياناتك على جهازك بس، ومفيش أي سيرفر.</div>';
@@ -892,9 +924,51 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     if (rst) rst.addEventListener('click', function () {
       state.filters = { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '' }; render();
     });
-    Array.prototype.forEach.call(app.querySelectorAll('.row'), function (el) {
-      el.addEventListener('click', function () { location.hash = '#/r/' + el.getAttribute('data-id'); });
+    Array.prototype.forEach.call(app.querySelectorAll('tr[data-id]'), function (el) {
+      el.addEventListener('click', function (ev) {
+        if (ev.target.closest('.filecell')) return;
+        location.hash = '#/r/' + el.getAttribute('data-id');
+      });
     });
+    Array.prototype.forEach.call(app.querySelectorAll('.filelink.off'), function (el) {
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var nm = el.getAttribute('data-name') || '';
+        toast(nm ? ('الملف ' + nm + ' مش متاح — ارفع التصدير بصيغة zip') : 'مفيش صورة مربوطة بالاستلامة دي');
+      });
+    });
+    var csv = document.getElementById('csvBtn');
+    if (csv) csv.addEventListener('click', function () { exportCSV(list); });
+    var hint = document.getElementById('scrollHint');
+    var wrap = app.querySelector('.tablewrap');
+    if (hint && wrap) {
+      var sync = function () { hint.style.display = (wrap.scrollWidth - wrap.clientWidth > 4) ? 'inline' : 'none'; };
+      sync(); wrap.addEventListener('scroll', sync); window.addEventListener('resize', sync);
+    }
+  }
+
+  /* ---------- تصدير CSV ---------- */
+  function exportCSV(list) {
+    var head = ['date', 'time', 'sender_warehouse', 'supplier', 'quality_decider', 'decision', 'images_count', 'images', 'subject'];
+    var decEn = { approved: 'approved', rejected: 'rejected', pending: 'pending', 'needs-confirm': 'needs-confirm' };
+    var lines = [head.join(',')];
+    list.slice().reverse().forEach(function (r) {
+      var t = pad(r.startTs.getHours()) + ':' + pad(r.startTs.getMinutes());
+      lines.push([
+        r.dayKey, t, r.sender || '', r.supplier || '', r.qualityDecider || '',
+        decEn[r.decision] || r.decision, r.imageCount || 0,
+        (r.images || []).join(' | '), r.subject || ''
+      ].map(function (v) {
+        var x = String(v).replace(/"/g, '""');
+        return /[",\n]/.test(x) ? '"' + x + '"' : x;
+      }).join(','));
+    });
+    var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'receiving-archive-' + todayKey() + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('تم تصدير ' + list.length + ' صف');
   }
 
   /* ---------- شاشة التفاصيل ---------- */
@@ -982,13 +1056,16 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     if (!list.length) {
       html += '<div class="empty"><div class="ic">✓</div><b>مفيش حاجة معلّقة</b><p>كل استلامة في السجل لها قرار واضح.</p></div>';
     } else {
-      html += '<div class="list">' + list.map(rowHTML).join('') + '</div>';
+      html += '<div class="tablewrap"><table class="grid"><thead><tr>' +
+        '<th>التاريخ</th><th>الوقت</th><th>المرسل (موظف المخزن)</th><th>المورد</th>' +
+        '<th>مقرر الجودة</th><th>القرار</th><th>عدد الصور</th><th>الملف</th>' +
+        '</tr></thead><tbody>' + list.map(rowHTML).join('') + '</tbody></table><div class="tshadow"></div></div>';
     }
     html += foot();
     app.innerHTML = html;
     bindRef();
     document.getElementById('backBtn').addEventListener('click', function () { location.hash = '#/log'; });
-    Array.prototype.forEach.call(app.querySelectorAll('.row'), function (el) {
+    Array.prototype.forEach.call(app.querySelectorAll('tr[data-id]'), function (el) {
       el.addEventListener('click', function () { location.hash = '#/r/' + el.getAttribute('data-id'); });
     });
   }
@@ -1041,6 +1118,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
         var txt = entries.filter(function (e) { return /\.txt$/i.test(e.name) && !/__MACOSX/.test(e.name); })[0];
         if (!txt) throw new Error('الملف المضغوط مش فيه ملف نص للدردشة');
         text = await RA.entryText(txt);
+        entries.forEach(function (en) {
+          var base = en.name.split('/').pop();
+          if (!base || /\.txt$/i.test(base) || /^__MACOSX/.test(en.name)) return;
+          try {
+            var bytes = en.method === 0 ? en.data : null;
+            if (bytes) {
+              var ext = (base.split('.').pop() || '').toLowerCase();
+              var type = /^(jpg|jpeg|png|webp|heic|gif)$/.test(ext) ? 'image/' + (ext === 'jpg' ? 'jpeg' : ext) : 'application/octet-stream';
+              state.files[base] = URL.createObjectURL(new Blob([bytes], { type: type }));
+            }
+          } catch (e) {}
+        });
       } else if (/\.txt$/i.test(name) || file.type.indexOf('text') === 0) {
         text = await file.text();
       } else {
