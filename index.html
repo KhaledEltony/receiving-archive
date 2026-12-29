@@ -246,6 +246,13 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .grid .filelink{background:var(--green-bg);color:var(--green);border:1px solid color-mix(in srgb, var(--green) 35%, transparent)}
 .grid .filelink.off{background:transparent;color:var(--ink2);border:1px solid var(--line)}
 
+/* v7: كروت المؤشرات قابلة للدوس وتفلتر الجدول */
+.kpi{border:1.5px solid transparent;font:inherit;text-align:right;cursor:pointer;min-height:62px;width:100%;transition:border-color .15s ease, background .15s ease}
+.kpi:active{transform:scale(.99)}
+.kpi.active{border-color:var(--blue);background:color-mix(in srgb, var(--blue) 8%, var(--card))}
+.kpi.active .t{color:var(--ink)}
+@media (max-width:559px){.kpis .kpi:first-child{min-height:56px}}
+
 </style>
 </head>
 <body>
@@ -683,7 +690,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     suppliers: {},          // قاموس الموردين: name -> {keys:[], uses:n}
     savedAt: null,
     sourceName: '',
-    filters: { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '' },
+    filters: { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '', kpi: '' },
     files: {},             // اسم الملف -> object URL (من الـ zip في نفس الجلسة)
     busy: false,
     error: ''
@@ -816,7 +823,10 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   /* ---------- فلترة ---------- */
   function filtered() {
     var f = state.filters, q = RA.normalizeArabic(f.q), sup = RA.normalizeArabic(f.supplier);
+    var k = f.kpi || '', tk = todayKey();
     return state.records.filter(function (r) {
+      if (k === 'today' && r.dayKey !== tk) return false;
+      if (k && k !== 'today' && k !== 'total' && r.decision !== k) return false;
       if (f.from && r.dayKey < f.from) return false;
       if (f.to && r.dayKey > f.to) return false;
       if (f.sender && r.sender !== f.sender) return false;
@@ -890,18 +900,20 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     html += '</div>';
 
     html += '<div class="kpis">' +
-      kpi('', today, 'استلامات اليوم') +
-      kpi('', all.total, 'إجمالي الاستلامات') +
-      kpi('ok', c.approved, 'مقبولة') +
-      kpi('no', c.rejected, 'مرفوضة') +
-      kpi('wait', c.pending, 'معلّقة') +
-      kpi('wait', c['needs-confirm'], 'محتاج تأكيد') +
+      kpi('', today, 'استلامات اليوم', 'today') +
+      kpi('', all.total, 'إجمالي الاستلامات', 'total') +
+      kpi('ok', all.approved, 'مقبولة', 'approved') +
+      kpi('no', all.rejected, 'مرفوضة', 'rejected') +
+      kpi('wait', all.pending, 'معلّقة', 'pending') +
+      kpi('wait', all['needs-confirm'], 'محتاج تأكيد', 'needs-confirm') +
       '</div>';
 
     html += '<div class="sectionhead"><h2>' + (hasFilters() ? 'نتيجة الفلتر' : 'كل الاستلامات') + '</h2>' +
       '<span class="count">' + list.length + ' من ' + all.total + '</span></div>';
 
-    html += '<div class="tabletools"><button class="btn ghost small" id="csvBtn" type="button">تصدير الجدول CSV</button>' +
+    html += '<div class="tabletools">' +
+      (state.filters.kpi ? '<button class="btn ghost small" id="kpiClear" type="button">كل الاستلامات</button>' : '') +
+      '<button class="btn ghost small" id="csvBtn" type="button">تصدير الجدول CSV</button>' +
       '<span class="muted" id="scrollHint">اسحب الجدول أفقيًا لرؤية باقي الأعمدة</span></div>';
     if (!list.length) {
       html += '<div class="empty"><div class="ic">🔍</div><b>مفيش نتايج</b><p>غيّر التاريخ أو الموظف أو القرار، أو الغِ الفلاتر.</p></div>';
@@ -930,9 +942,11 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     return !!(f.from || f.to || f.sender || f.decider || f.decision || f.supplier || f.q);
   }
   function field(label, input) { return '<div class="field"><label>' + label + '</label>' + input + '</div>'; }
-  function kpi(kind, n, t) {
+  function kpi(kind, n, t, key) {
     var cls = kind === 'ok' ? 'ok' : kind === 'no' ? 'no' : kind === 'wait' ? 'wait' : kind === 'chk' ? 'chk' : '';
-    return '<div class="kpi ' + cls + '"><div class="n">' + (n || 0) + '</div><div class="t">' + t + '</div></div>';
+    var active = state.filters.kpi === key ? ' active' : '';
+    return '<button type="button" class="kpi ' + cls + active + '" data-kpi="' + key + '" aria-pressed="' + (state.filters.kpi === key ? 'true' : 'false') + '">' +
+      '<div class="n">' + (n || 0) + '</div><div class="t">' + t + '</div></button>';
   }
   function supplierText(r) {
     return r.supplier ? r.supplier : 'مورد غير محدد';
@@ -981,7 +995,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     });
     var rst = document.getElementById('fReset');
     if (rst) rst.addEventListener('click', function () {
-      state.filters = { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '' }; render();
+      state.filters = { from: '', to: '', sender: '', decider: '', decision: '', supplier: '', q: '', kpi: '' }; render();
     });
     Array.prototype.forEach.call(app.querySelectorAll('tr[data-id]'), function (el) {
       el.addEventListener('click', function (ev) {
@@ -996,6 +1010,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
         toast(nm ? ('الملف ' + nm + ' مش متاح — ارفع التصدير بصيغة zip') : 'مفيش صورة مربوطة بالاستلامة دي');
       });
     });
+    Array.prototype.forEach.call(app.querySelectorAll('.kpi[data-kpi]'), function (el) {
+      el.addEventListener('click', function () {
+        var k = el.getAttribute('data-kpi');
+        if (k === 'total') state.filters.kpi = '';
+        else state.filters.kpi = (state.filters.kpi === k) ? '' : k;
+        render();
+        var y = document.querySelector('.kpis');
+        if (y) y.scrollIntoView({ block: 'start' });
+      });
+    });
+    var kc = document.getElementById('kpiClear');
+    if (kc) kc.addEventListener('click', function () { state.filters.kpi = ''; render(); });
     var csv = document.getElementById('csvBtn');
     if (csv) csv.addEventListener('click', function () { exportCSV(list); });
     var hint = document.getElementById('scrollHint');
