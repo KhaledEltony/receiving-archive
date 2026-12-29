@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f5f7">
 <meta http-equiv="Cache-Control" content="no-store">
-<meta name="ra-build" content="20261229-1607">
+<meta name="ra-build" content="20261229-1620">
 <title>أرشيف الاستلامات</title>
 <style>
 :root{
@@ -277,6 +277,18 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
 .modalbtns{display:flex;gap:10px;justify-content:flex-start}
 .modalbtns .btn{min-height:44px;padding:0 18px}
 
+/* v12: مساحات لمس 44px + شارة APP-13 على 360 */
+.refbadge{flex:0 0 auto;min-height:24px;padding:3px 7px}
+.topbar .btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.grid .filelink{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+.linkbtn{min-height:44px;display:inline-flex;align-items:center;padding:10px 4px}
+.footrow .linkbtn{padding:10px 8px}
+@media (max-width:400px){
+  .brand b{font-size:14.5px;overflow:visible;text-overflow:clip}
+  .brand{min-width:0;flex:1 1 auto}
+  .topbar{gap:6px}
+}
+
 </style>
 </head>
 <body>
@@ -419,7 +431,9 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     out.caption = b
       .replace(/<attached:\s*[^>]+>/i, '')
       .replace(/^[^\n]+?\.(?:jpg|jpeg|png|webp|heic|gif|bmp|pdf|docx?|xlsx?|opus|mp3|m4a|ogg|mp4|3gp)\s*\((?:file attached|ملف مرفق|مرفق)\)/i, '')
+      .replace(/<\s*(image|audio|video|sticker|GIF)\s+omitted\s*>/gi, '')
       .replace(/image omitted|audio omitted|video omitted|sticker omitted|GIF omitted/gi, '')
+      .replace(/<\s*>/g, '')
       .trim();
     return out;
   }
@@ -942,6 +956,8 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     }
     return list;
   }
+  var currentList = [];
+
   function counts(list) {
     var c = { total: list.length, approved: 0, rejected: 0, pending: 0, 'needs-confirm': 0 };
     list.forEach(function (r) { c[r.decision] = (c[r.decision] || 0) + 1; });
@@ -982,6 +998,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     }
 
     var list = filtered();
+    currentList = list;
     var c = counts(list);
     var all = counts(state.records);
     var today = state.records.filter(function (r) { return r.dayKey === todayKey(); }).length;
@@ -1035,7 +1052,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
   }
   function hasFilters() {
     var f = state.filters;
-    return !!(f.from || f.to || f.sender || f.decider || f.decision || f.supplier || f.q);
+    return !!(f.from || f.to || f.sender || f.decider || f.decision || f.supplier || f.q || f.kpi);
   }
   function field(label, input) { return '<div class="field"><label>' + label + '</label>' + input + '</div>'; }
   var SORT_COLS = [
@@ -1175,7 +1192,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       el.addEventListener('click', function (ev) {
         ev.stopPropagation();
         var nm = el.getAttribute('data-name') || '';
-        toast(nm ? ('الملف ' + nm + ' مش متاح — ارفع التصدير بصيغة zip') : 'مفيش صورة مربوطة بالاستلامة دي');
+        toast('مفيش صورة للاستلامة دي — التصدير اتعمل من غير تضمين الوسائط');
       });
     });
     Array.prototype.forEach.call(app.querySelectorAll('th[data-sort]'), function (th) {
@@ -1200,7 +1217,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
     var kc = document.getElementById('kpiClear');
     if (kc) kc.addEventListener('click', function () { state.filters.kpi = ''; render(); });
     var csv = document.getElementById('csvBtn');
-    if (csv) csv.addEventListener('click', function () { exportCSV(list); });
+    if (csv) csv.addEventListener('click', function () { exportCSV(currentList); });
     var hint = document.getElementById('scrollHint');
     var wrap = app.querySelector('.tablewrap');
     if (hint && wrap) {
@@ -1280,7 +1297,11 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 40px}
       html += '<div class="card"><h3>نص رد القرار</h3><div class="quote">' + esc(r.replyText) + '</div>' +
         '<div class="muted" style="margin-top:8px">' + esc(r.qualityDecider || r.replySender || '') + ' — ' + (r.reply && r.reply.ts ? fullStr(r.reply.ts) : '') + '</div></div>';
     } else {
-      html += '<div class="card"><h3>رد القرار</h3><div class="muted">مفيش أي رد على الاستلامة دي في التصدير، فحالتها «معلّق».</div></div>';
+      html += '<div class="card"><h3>رد القرار</h3><div class="muted">' +
+        (r.sequenceIssue
+          ? 'الاستلامة دي محتاجة تأكيد — ' + esc(r.decisionSource || 'التسلسل فيه مشكلة') + '.'
+          : 'مفيش أي رد على الاستلامة دي في التصدير، فحالتها «معلّق».') +
+        '</div></div>';
     }
     html += foot();
     app.innerHTML = html;
